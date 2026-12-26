@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Anim Maker — Local AI Text-to-Animation</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.min.js",
+      "three/addons/": "/vendor/three/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Persistent Multi-Viewport WebGL Canvas (renders 4-up grid + main viewport cleanly with 1 context) -->
+  <canvas id="webgl-canvas"></canvas>
+
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">AM</div>
+        <div>
+          <div class="brand-title-row">
+            <h1>Anim Maker</h1>
+            <span id="app-version" class="badge">v1.0.0</span>
+            <span id="device-badge" class="badge badge-device">Checking hardware...</span>
+          </div>
+          <p class="brand-sub">100% Local AI Text-to-Animation Studio · Runs offline on your PC</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="model-status-pill" class="status-pill">Checking AI models...</div>
+        <button id="btn-open-models" class="btn btn-secondary btn-sm" type="button">AI Models</button>
+        <button id="btn-limits-info" class="btn btn-secondary btn-sm" type="button">Tips &amp; Limits</button>
+      </div>
+    </header>
+
+    <!-- Permanent Licence Warning Banner (required visible notice) -->
+    <div class="licence-banner" role="note" aria-label="Motion data licence notice">
+      <span class="licence-tag">Licence Notice</span>
+      <span id="licence-warning-text">
+        Generated animations are safe for testing and prototypes. Before selling a game with them, check the data licence or replace with library animations.
+      </span>
+    </div>
+
+    <!-- Plain-English Status / Error Alert Strip -->
+    <div id="toast-bar" class="toast-bar hidden" role="alert">
+      <span id="toast-message"></span>
+      <button id="toast-close" class="toast-close" type="button" aria-label="Close alert">&times;</button>
+    </div>
+
+    <!-- Main 3-Column Studio Workspace -->
+    <main class="workspace">
+      <!-- LEFT COLUMN: Text-to-Animation + Character + Export -->
+      <aside class="panel panel-left">
+        <!-- Step 1: Text to Animation -->
+        <section class="card">
+          <div class="card-header">
+            <h2>1. Describe the Action</h2>
+            <span class="step-pill">AI Generate</span>
+          </div>
+          <p class="hint">Write simple English. One action per prompt works best.</p>
+
+          <textarea
+            id="prompt-input"
+            class="prompt-box"
+            rows="3"
+            placeholder="Example: a man hammers hot metal on an anvil"
+          >a person walks forward</textarea>
+
+          <div class="examples-label">Try an example prompt:</div>
+          <div id="example-prompts" class="example-chips"></div>
+
+          <div class="control-row">
+            <label for="length-slider">
+              Length: <strong id="length-value">4.0s</strong>
+            </label>
+            <input id="length-slider" type="range" min="2" max="10" step="0.5" value="4.0" />
+          </div>
+
+          <div class="control-row seed-row">
+            <div class="seed-field">
+              <label for="seed-input">Seed</label>
+              <input id="seed-input" type="number" value="10107" min="0" max="999999999" />
+            </div>
+            <button id="btn-random-seed" class="btn btn-secondary" type="button" title="Pick a random seed">
+              New Seed
+            </button>
+          </div>
+          <p class="micro-explain">Different seed numbers create fresh takes of the same action.</p>
+
+          <button id="btn-generate" class="btn btn-primary btn-lg btn-block" type="button">
+            Generate 4 Takes
+          </button>
+          <p id="generate-status" class="status-line"></p>
+        </section>
+
+        <!-- Step 2: My Character -->
+        <section class="card">
+          <div class="card-header">
+            <h2>2. Your Character</h2>
+            <span id="char-rig-badge" class="step-pill">Ready</span>
+          </div>
+          <p class="hint">Load a 2-legged humanoid model (.GLB or .FBX). Animations play directly on your character.</p>
+
+          <div class="char-box">
+            <div id="char-name" class="char-name">Sample Mannequin (Rigged CC0)</div>
+            <div id="char-meta" class="char-meta">Loading character details...</div>
+          </div>
+
+          <div class="btn-grid-2">
+            <label class="btn btn-secondary btn-file" for="char-file-input">
+              Load GLB / FBX
+              <input id="char-file-input" type="file" accept=".glb,.gltf,.fbx" hidden />
+            </label>
+            <button id="btn-sample-rigged" class="btn btn-secondary" type="button">
+              Sample Human
+            </button>
+          </div>
+          <button id="btn-sample-unrigged" class="btn btn-ghost btn-sm btn-block" type="button">
+            Load Unrigged Sample (Test Auto-Rig)
+          </button>
+
+          <!-- Shown when uploaded model has NO skeleton -->
+          <div id="autorig-box" class="alert-box alert-warn hidden">
+            <strong>This model has no skeleton</strong>
+            <p>Auto-Rig adds a 22-bone humanoid skeleton locally so your character can move.</p>
+            <button id="btn-autorig" class="btn btn-amber btn-block" type="button">
+              Auto-Rig Character
+            </button>
+          </div>
+
+          <!-- Shown when model looks 4-legged / non-humanoid -->
+          <div id="nonhumanoid-box" class="alert-box alert-danger hidden">
+            <strong>Unsupported Skeleton</strong>
+            <p id="nonhumanoid-msg"></p>
+          </div>
+
+          <!-- Bone mapping helper -->
+          <div id="bone-map-summary" class="bone-summary hidden">
+            <div class="bone-summary-row">
+              <span id="bone-map-text">Bones matched automatically.</span>
+              <button id="btn-toggle-mapping" class="btn btn-secondary btn-sm" type="button">
+                Map Bones
+              </button>
+            </div>
+          </div>
+
+          <div id="bone-mapping-panel" class="bone-mapping-panel hidden">
+            <p class="micro-explain">Pick the matching bone from your model. Saved automatically for next time.</p>
+            <div id="bone-mapping-rows" class="bone-mapping-rows"></div>
+            <button id="btn-save-mapping" class="btn btn-primary btn-sm btn-block" type="button">
+              Save Bone Mapping
+            </button>
+          </div>
+        </section>
+
+        <!-- Step 4: Export -->
+        <section class="card">
+          <div class="card-header">
+            <h2>4. Export for Godot / 3D</h2>
+            <span class="step-pill">Output</span>
+          </div>
+
+          <div class="control-row">
+            <label for="clip-name-input">Clip Name</label>
+            <input id="clip-name-input" type="text" value="walk_forward" placeholder="hammer_metal" />
+            <p id="clip-name-preview" class="micro-explain">Godot clip name: <code>walk_forward</code></p>
+          </div>
+
+          <button id="btn-export-glb" class="btn btn-success btn-lg btn-block" type="button">
+            Export GLB (Godot Ready)
+          </button>
+
+          <div class="btn-grid-2 mt-8">
+            <button id="btn-export-bvh" class="btn btn-secondary" type="button">Export BVH</button>
+            <button id="btn-save-library" class="btn btn-secondary" type="button">Save to Library</button>
+          </div>
+
+          <button id="btn-open-output" class="btn btn-ghost btn-sm btn-block mt-6" type="button">
+            Open Output Folder
+          </button>
+          <p id="export-status" class="status-line"></p>
+        </section>
+      </aside>
+
+      <!-- CENTER STAGE: 4-Up Grid + Focused 3D Viewport + Playback Controls -->
+      <section class="stage">
+        <div class="stage-toolbar">
+          <div class="view-tabs" role="tablist">
+            <button id="tab-view-grid" class="tab-btn active" type="button">
+              4 Takes Side-by-Side
+            </button>
+            <button id="tab-view-single" class="tab-btn" type="button">
+              Focused Preview (<span id="selected-take-label">Take 1</span>)
+            </button>
+          </div>
+
+          <div class="camera-row">
+            <span class="toolbar-label">Camera:</span>
+            <button class="btn btn-secondary btn-xs" data-cam="front" type="button">Front</button>
+            <button class="btn btn-secondary btn-xs" data-cam="side" type="button">Side</button>
+            <button class="btn btn-secondary btn-xs" data-cam="top" type="button">Top</button>
+            <button class="btn btn-secondary btn-xs" data-cam="reset" type="button">Reset</button>
+          </div>
+
+          <div class="toggle-pills">
+            <label class="pill-toggle">
+              <input id="toggle-skeleton" type="checkbox" />
+              <span>Show Skeleton</span>
+            </label>
+            <label class="pill-toggle">
+              <input id="toggle-grid" type="checkbox" checked />
+              <span>Ground Grid</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Viewport Container -->
+        <div class="viewport-area">
+          <!-- 4-Up Grid Mode -->
+          <div id="grid-4up" class="grid-4up">
+            <div class="vp-card selected" data-take="0">
+              <div class="vp-slot" id="vp-slot-0"></div>
+              <div class="vp-overlay-top">
+                <span class="take-badge">Take 1</span>
+                <span class="take-hint">Click to select</span>
+              </div>
+              <div class="vp-overlay-empty" id="vp-empty-0">Click "Generate 4 Takes" to create motion</div>
+            </div>
+            <div class="vp-card" data-take="1">
+              <div class="vp-slot" id="vp-slot-1"></div>
+              <div class="vp-overlay-top">
+                <span class="take-badge">Take 2</span>
+                <span class="take-hint">Click to select</span>
+              </div>
+              <div class="vp-overlay-empty" id="vp-empty-1">Take 2 appears here</div>
+            </div>
+            <div class="vp-card" data-take="2">
+              <div class="vp-slot" id="vp-slot-2"></div>
+              <div class="vp-overlay-top">
+                <span class="take-badge">Take 3</span>
+                <span class="take-hint">Click to select</span>
+              </div>
+              <div class="vp-overlay-empty" id="vp-empty-2">Take 3 appears here</div>
+            </div>
+            <div class="vp-card" data-take="3">
+              <div class="vp-slot" id="vp-slot-3"></div>
+              <div class="vp-overlay-top">
+                <span class="take-badge">Take 4</span>
+                <span class="take-hint">Click to select</span>
+              </div>
+              <div class="vp-overlay-empty" id="vp-empty-3">Take 4 appears here</div>
+            </div>
+          </div>
+
+          <!-- Focused Single Viewport Mode -->
+          <div id="single-stage" class="single-stage hidden">
+            <div class="vp-slot" id="vp-slot-main"></div>
+            <div class="single-take-switcher">
+              <button class="take-switch active" data-take="0" type="button">Take 1</button>
+              <button class="take-switch" data-take="1" type="button">Take 2</button>
+              <button class="take-switch" data-take="2" type="button">Take 3</button>
+              <button class="take-switch" data-take="3" type="button">Take 4</button>
+            </div>
+            <div class="single-controls-hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+          </div>
+        </div>
+
+        <!-- Bottom Playback Bar -->
+        <div class="playback-bar">
+          <button id="btn-play-pause" class="btn btn-primary btn-sm" type="button">Pause</button>
+
+          <div class="scrubber-wrap">
+            <input id="timeline-scrubber" type="range" min="0" max="100" step="0.1" value="0" />
+            <span id="time-readout" class="time-readout">0.00s / 0.00s</span>
+          </div>
+
+          <div class="speed-wrap">
+            <label for="speed-slider">Speed: <strong id="speed-value">1.0x</strong></label>
+            <input id="speed-slider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Animation Fixing Tools + My Animation Library -->
+      <aside class="panel panel-right">
+        <!-- Step 3: Fixing Tools -->
+        <section class="card">
+          <div class="card-header">
+            <h2>3. Fix &amp; Clean Motion</h2>
+            <span class="step-pill">Simple Tools</span>
+          </div>
+
+          <div class="fix-item">
+            <label class="switch-row">
+              <div>
+                <strong>Loop</strong>
+                <span class="micro-explain">Blends end into start so walk/idle animations repeat smoothly.</span>
+              </div>
+              <input id="fix-loop" type="checkbox" class="switch-input" />
+            </label>
+          </div>
+
+          <div class="fix-item">
+            <label class="switch-row">
+              <div>
+                <strong>In-Place (Stay at Spot)</strong>
+                <span class="micro-explain">Locks character at center (0,0) for Godot game movement.</span>
+              </div>
+              <input id="fix-inplace" type="checkbox" class="switch-input" />
+            </label>
+            <label class="switch-row mt-6">
+              <div>
+                <strong>Root Motion (Keep Movement)</strong>
+                <span class="micro-explain">Keeps forward/sideways travel from the AI animation.</span>
+              </div>
+              <input id="fix-rootmotion" type="checkbox" class="switch-input" checked />
+            </label>
+          </div>
+
+          <div class="fix-item">
+            <label class="switch-row">
+              <div>
+                <strong>Foot Grounding</strong>
+                <span class="micro-explain">Keeps feet touching the ground instead of floating or sinking.</span>
+              </div>
+              <input id="fix-grounding" type="checkbox" class="switch-input" checked />
+            </label>
+          </div>
+
+          <div class="fix-item">
+            <div class="slider-label-row">
+              <label for="fix-smooth">Smoothness</label>
+              <strong id="fix-smooth-val">0%</strong>
+            </div>
+            <input id="fix-smooth" type="range" min="0" max="100" step="5" value="0" />
+            <p class="micro-explain">Reduces shaking or jitter in the generated motion.</p>
+          </div>
+
+          <div class="fix-item">
+            <div class="slider-label-row">
+              <label>Trim Frames</label>
+              <strong id="fix-trim-val">0 — 80</strong>
+            </div>
+            <div class="trim-sliders">
+              <div>
+                <span class="micro-label">Start</span>
+                <input id="fix-trim-start" type="range" min="0" max="76" step="1" value="0" />
+              </div>
+              <div>
+                <span class="micro-label">End</span>
+                <input id="fix-trim-end" type="range" min="4" max="80" step="1" value="80" />
+              </div>
+            </div>
+            <p class="micro-explain">Cut unwanted frames at the beginning or end.</p>
+          </div>
+        </section>
+
+        <!-- Step 5: My Animation Library -->
+        <section class="card card-library">
+          <div class="card-header">
+            <h2>My Animation Library</h2>
+            <span id="library-count" class="step-pill">0 saved</span>
+          </div>
+          <p class="hint">Only animations you save live here. Re-apply any saved move to a new character.</p>
+
+          <input
+            id="library-search"
+            type="search"
+            class="search-box"
+            placeholder="Search saved prompts or names..."
+          />
+
+          <div id="library-list" class="library-list">
+            <div class="empty-library">No saved animations yet. Generate a take and click "Save to Library".</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Model Download Modal -->
+  <div id="models-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Local AI Model Setup</h3>
+        <button id="btn-close-models" class="toast-close" type="button">&times;</button>
+      </div>
+      <p class="modal-body-text">
+        Anim Maker runs <strong>MoMask</strong> (MIT code) + <strong>CLIP ViT-B/32</strong> (MIT) 100% locally on your PC.
+        After this one-time download, the app works completely offline.
+      </p>
+      <div class="download-info-box">
+        <div><strong>Total Download Size:</strong> <span id="modal-total-size">~518 MB</span></div>
+        <div><strong>Storage Location:</strong> <code>models/</code> folder inside Anim Maker</div>
+      </div>
+      <div class="progress-track">
+        <div id="download-progress-bar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <p id="download-status-text" class="status-line">Checking model files...</p>
+      <div class="modal-actions">
+        <button id="btn-start-download" class="btn btn-primary" type="button">
+          Download AI Models (~518 MB)
+        </button>
+        <button id="btn-close-models-2" class="btn btn-secondary" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Honest Limits & Beginner Tips Modal -->
+  <div id="limits-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>What Anim Maker Can &amp; Cannot Do</h3>
+        <button id="btn-close-limits" class="toast-close" type="button">&times;</button>
+      </div>
+      <ul class="limits-list">
+        <li>
+          <strong>2-Legged Humanoids Only:</strong> Works only for 2-legged human-shaped characters. It does not animate 4-legged creatures, animals, or birds.
+        </li>
+        <li>
+          <strong>Best Actions:</strong> Full-body actions like walking, running, sitting, waving, jumping, bowing, dancing, chopping, and hammering generate cleanly.
+        </li>
+        <li>
+          <strong>Hand Details:</strong> Precise hand-object work (holding a small tool tightly, milking, pouring) can look rough sometimes. That is why 4 takes are created at once — pick the best one or click <em>New Seed</em>.
+        </li>
+        <li>
+          <strong>Data Licence Reminder:</strong> <span id="modal-licence-note">Generated animations are safe for testing and prototypes. Before selling a game with them, check the data licence or replace with library animations.</span>
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button id="btn-close-limits-2" class="btn btn-primary" type="button">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

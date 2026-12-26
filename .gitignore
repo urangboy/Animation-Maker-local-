@@ -1,0 +1,29 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Downloaded AI model weights (downloaded on first run)
+models/*
+!models/.gitkeep
+!models/README.md
+
+# User outputs, uploads, and saved local animation library
+output/*
+!output/.gitkeep
+app/data/uploads/
+app/data/library/
+app/data/bone_mappings.json
+
+# Build & release artifacts
+installer/dist/
+*.exe
+*.zip
+*.tar
+*.pt
+*.part
+.DS_Store
+Thumbs.db
